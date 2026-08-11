@@ -1,67 +1,33 @@
-# Ambiente / Python
-.venv/
-venv/
-env/
+# Credenciais e sessões — NUNCA versionar
+*.env
+.env*
+credentials*.json
+*token*.json
+*api*key*.json
+cookies/
+*.cookies
+cookies.txt
+*-profile/
+
+# Dados pessoais
+*.db
+*.sqlite*
+config.json
+logs/
+
+# Python / Node / Flutter / Android
 __pycache__/
 *.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
+.venv/
+venv/
+node_modules/
 dist/
-build/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Sessao Instagram (NUNCA subir)
-.session/
-**/chrome-debug-profile/
-**/browser-profile/
-cookies.txt
-**/cookies.txt
-storage_state.json
-**/storage_state.json
-session.json
-**/session.json
-
-# Downloads e arquivos locais
-downloads/
-*.mp4
-*.jpg
-*.jpeg
-*.png
-*.webp
-*.mov
-*.m4a
-!instagram-baixar.png
-!instagram-baixar.ico
-
-# Metadados de download / temp
-.baixados.txt
-.archive.txt
-*.part
-*.download
-*.log
-_test_urls.json
-_probe_*.py
-_qtest.py
-_t.py
-_dash.py
-_check_*.py
-_test_*.py
-!test_smoke.py
-
-# IDE / SO
+.next/
 .idea/
-.vscode/
-*.swp
-.DS_Store
-Thumbs.db
-desktop.ini
+.gradle/
+build/
 
-# Segredos
-.env
-.env.*
-*.pem
-credentials*.json
-*_token.json
+# Sistema
+desktop.ini
+Thumbs.db
+.DS_Store

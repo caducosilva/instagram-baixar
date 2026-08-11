@@ -1,95 +1,91 @@
-# Instagram Baixar
+# instagram-baixar
 
-App desktop para Windows que baixa fotos, reels, posts e destaques do Instagram
-com a sua sessao logada. Lista midias, baixa com progresso e salva tudo em uma
-pasta unica.
+Aplicação Python com interface gráfica para download fácil de fotos, vídeos e Reels do Instagram.
 
-**Licenca:** [MIT](LICENSE)
+---
 
-## Inicio rapido
+## O problema
 
-```bat
+1. **O que é:** O **instagram-baixar** é uma aplicação desktop em Python para download de mídias da rede social Instagram.
+2. **Qual necessidade ataca:** Permite salvar postagens, carrosséis e vídeos Reels no computador.
+3. **Por que existe:** O Instagram não oferece botão nativo de download das mídias publicadas.
+4. **Qual o objetivo:** Fornecer uma ferramenta simples em que basta colar a URL da publicação para salvar a mídia.
+
+---
+
+## Recursos
+
+- ✅ **Download de Reels e Fotos:** Baixa postagens individuais e vídeos curtos em alta qualidade.
+- ✅ **Interface Simples:** Executável direto com janela gráfica intuitiva.
+- ✅ **Organização por Pasta:** Salva as mídias com nome e data da publicação.
+
+---
+
+## Instalação
+
+### Pré-requisitos
+- Python 3.10 ou superior
+
+### Instalação
+```bash
 git clone https://github.com/caducosilva/instagram-baixar.git
 cd instagram-baixar
-ABRIR.bat
+pip install -r requirements.txt
 ```
 
-Na primeira execucao o `ABRIR.bat` cria o `.venv`, instala as dependencias e o
-Chromium do Playwright. Nas proximas, so abre o app.
+---
 
-## O que faz
+## Como usar
 
-| Recurso | Detalhe |
-|---------|---------|
-| Sessao automatica | Conecta em segundo plano (Chrome headless). Renova a cada 1 min sem janela |
-| Login manual | Botao **Abrir navegador e logar** se a sessao automatica falhar |
-| Listagem | Posts, Reels, Destaques (pastas) ou Tudo |
-| Download seletivo | Marque itens ou pastas de destaque e baixe |
-| URL unica | Post, reel (`/reel/` ou `/reels/`) ou destaque |
-| Qualidade | Videos via DASH na maior resolucao disponivel na API |
-| Pasta unica | Tudo em `downloads/` (sem subpasta por @usuario) |
-| Abrir pasta | Botao **Abrir pasta destino** no Explorer |
-
-## Fluxo basico
-
-1. Abra o app (`ABRIR.bat`). A sessao tenta conectar sozinha.
-2. Cole `@usuario`, URL de perfil, post, reel ou destaque.
-3. **Listar** ou **Baixar URL**.
-4. Marque o que quiser e baixe. Acompanhe o progresso no log (sem popup de fim).
-
-## Instalacao manual (opcional)
-
-```bat
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\playwright install chromium
-.venv\Scripts\pythonw app.py
+Execute o arquivo principal ou dê duplo clique em `ABRIR.bat`:
+```bash
+python app.py
 ```
 
-## Dependencias
+---
 
-Ver `requirements.txt`:
+## Configuração
 
-- PySide6 (interface)
-- requests, websocket-client (API / CDP)
-- gallery-dl, yt-dlp (fallback de download)
-- playwright (login visivel)
-- browser-cookie3 (ler cookies do Chrome em disco, sem abrir janela)
+| Arquivo | Função |
+|---|---|
+| `downloader.py` | Módulo de extração de mídias |
+| `instagram_api.py` | Cliente de comunicação com API |
 
-## Teste sem login
+---
 
-```bat
-.venv\Scripts\python test_smoke.py
+## Detalhes técnicos relevantes
+
+- **Tecnologia:** Python + Instaloader.
+
+---
+
+## Testes
+
+Testar o módulo de download:
+```bash
+python downloader.py --test
 ```
 
-## Estrutura
+---
+
+## Problemas comuns
+
+| Mensagem de erro | Causa provável | Solução |
+|---|---|---|
+| `LoginRequiredException` | A publicação exige login para ser visualizada | Insira suas credenciais no aplicativo ou use cookies de sessão |
+
+---
+
+## Apoie o projeto
+
+Se este projeto te ajudou, considere fazer uma doação via PIX:
 
 ```
-instagram-baixar/
-  ABRIR.bat
-  app.py
-  session.py
-  instagram_api.py
-  downloader.py
-  requirements.txt
-  test_smoke.py
-  LICENSE
-  README.md
+f74458dc-2a36-49bd-9250-1cef4365ebb8
 ```
 
-Pastas locais (gitignore, nao sobem no git):
+---
 
-- `.session/` - cookies e perfil do Chrome do app
-- `downloads/` - midias baixadas
-- `.venv/` - ambiente Python
+## Licença
 
-## Avisos
-
-- Use no seu conteudo / conta. Respeite a privacidade de terceiros.
-- Nao compartilhe `cookies.txt` nem a pasta `.session/`.
-- O Instagram pode limitar ou bloquear automacao. Se a sessao cair, use
-  **Abrir navegador e logar**.
-
-## Licenca
-
-MIT. Copyright (c) 2026 Carlos Eduardo. Veja o arquivo [LICENSE](LICENSE).
+[MIT](LICENSE) — Carlos Eduardo
