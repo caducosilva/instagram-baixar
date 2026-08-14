@@ -1,8 +1,8 @@
 # Instagram Baixar
 
 App desktop para Windows que baixa fotos, reels, posts e destaques do Instagram
-com a sua sessao logada. Lista midias, baixa com progresso e salva tudo em uma
-pasta unica.
+com a sua sessao logada. Lista midias, baixa com progresso e salva em
+`downloads/<@usuario>/` (uma pasta por perfil).
 
 **Licenca:** [MIT](LICENSE)
 
@@ -27,8 +27,10 @@ Chromium do Playwright. Nas proximas, so abre o app.
 | Download seletivo | Marque itens ou pastas de destaque e baixe |
 | URL unica | Post, reel (`/reel/` ou `/reels/`) ou destaque |
 | Qualidade | Videos via DASH na maior resolucao disponivel na API |
-| Pasta unica | Tudo em `downloads/` (sem subpasta por @usuario) |
+| Pasta por perfil | `downloads/<@usuario>/` (segregado) |
+| Nome do ficheiro | `{usuario}_{uuid12}.mp4` / `.jpg` (ex: `caducosilva_a1b2c3d4e5f6.mp4`) |
 | Abrir pasta | Botao **Abrir pasta destino** no Explorer |
+| Reesegregar | `reesegregar_downloads.py` move ficheiros da raiz para pastas por @ |
 
 ## Fluxo basico
 

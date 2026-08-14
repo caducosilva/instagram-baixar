@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -142,16 +143,27 @@ def safe_username(name: str) -> str:
     return name or "_avulsos"
 
 
+def media_file_stem(username: str | None = None) -> str:
+    """Nome base: perfil_user + uuid curto. Ex: caducosilva_a1b2c3d4e5f6"""
+    user = safe_username(username)
+    token = uuid.uuid4().hex[:12]
+    return f"{user}_{token}"
+
+
 def media_out_dir(base: Path | None = None) -> Path:
-    """Pasta unica de midias (sem subpasta por @usuario)."""
+    """Raiz de downloads (sem criar subpasta de usuario)."""
     dest = Path(base) if base is not None else DEFAULT_OUT
     dest.mkdir(parents=True, exist_ok=True)
     return dest
 
 
 def profile_out_dir(username: str | None = None, base: Path | None = None) -> Path:
-    """Compat: ignora username; tudo vai para a mesma pasta."""
-    return media_out_dir(base)
+    """Salva em <base>/<@usuario>/ (segrega por perfil)."""
+    root = media_out_dir(base)
+    user = safe_username(username) if username else "_avulsos"
+    dest = root / user
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
 
 
 def username_from_url(url: str) -> str | None:
@@ -199,7 +211,9 @@ def _is_reel(url: str) -> bool:
 
 
 def shortcode_from_url(url: str) -> str | None:
-    m = re.search(r"[#&?]ig=([A-Za-z0-9_-]+)", url)
+    # tag vai sempre no final da URL (ver _add_item/_apply_filter); usar .+$
+    # pois o titulo do destaque pode ter caracteres unicode (ç, ², emoji...)
+    m = re.search(r"[#&?]ig=(.+)$", url)
     if m:
         return m.group(1)
     m = re.search(r"/(?:p|reel|tv)/([A-Za-z0-9_-]+)", url, flags=re.I)
@@ -207,7 +221,7 @@ def shortcode_from_url(url: str) -> str | None:
 
 
 def _strip_ig_frag(url: str) -> str:
-    return re.sub(r"[#&?]ig=[A-Za-z0-9_-]+", "", url).rstrip("?#&")
+    return re.sub(r"[#&?]ig=.+$", "", url).rstrip("?#&")
 
 
 def _ext_from_cdn(url: str, is_video_guess: bool = False) -> str:
@@ -279,7 +293,7 @@ def _looks_blocked(text: str) -> bool:
     return any(n in t for n in needles)
 
 
-def _ytdlp_cmd(cookies: Path, out: Path, url: str) -> list[str]:
+def _ytdlp_cmd(cookies: Path, out: Path, url: str, stem: str) -> list[str]:
     archive = out / ARCHIVE_NAME
     return [
         *_bin("yt-dlp"),
@@ -292,7 +306,7 @@ def _ytdlp_cmd(cookies: Path, out: Path, url: str) -> list[str]:
         "--remux-video",
         "mp4",
         "-o",
-        str(out / "%(uploader)s_%(id)s.%(ext)s"),
+        str(out / f"{stem}.%(ext)s"),
         "--download-archive",
         str(archive),
         "--no-mtime",
@@ -301,7 +315,7 @@ def _ytdlp_cmd(cookies: Path, out: Path, url: str) -> list[str]:
     ]
 
 
-def _gallery_cmd(cookies: Path, out: Path, url: str) -> list[str]:
+def _gallery_cmd(cookies: Path, out: Path, url: str, stem: str) -> list[str]:
     archive = out / ARCHIVE_NAME
     return [
         *_bin("gallery-dl"),
@@ -311,6 +325,8 @@ def _gallery_cmd(cookies: Path, out: Path, url: str) -> list[str]:
         str(out),
         "-o",
         "directory=[]",
+        "-o",
+        f"filename={stem}.{{extension}}",
         "-o",
         "videos=dash",
         "-o",
@@ -346,24 +362,23 @@ def _download_cdn(
     code: str | None = None,
     on_line=None,
     audio_url: str | None = None,
+    username: str | None = None,
 ) -> tuple[bool, str]:
     """Baixa arquivo direto da CDN. Se audio_url (DASH), junta com ffmpeg."""
     from instagram_api import _session_from_cookies
 
     clean = _strip_ig_frag(url)
-    stem = _safe_stem(code) if code else (
-        "cdn_" + hashlib.sha1(clean.encode("utf-8", "replace")).hexdigest()[:16]
-    )
+    stem = media_file_stem(username)
     audio = (audio_url or "").strip()
     is_dash = bool(audio)
     ext = "mp4" if is_dash else _ext_from_cdn(
         clean, is_video_guess=(".mp4" in clean.lower())
     )
     dest = out / f"{stem}.{ext}"
-    if dest.is_file() and dest.stat().st_size > 1024:
-        if on_line:
-            on_line(f"Ja existe: {dest.name}")
-        return True, f"exists {dest}"
+    # colisao improbavel; se existir, gera outro uuid
+    while dest.is_file() and dest.stat().st_size > 1024:
+        stem = media_file_stem(username)
+        dest = out / f"{stem}.{ext}"
 
     def _stream_to(path: Path, src: str) -> tuple[bool, str, int]:
         try:
@@ -475,22 +490,30 @@ def _try_download(
     out: Path,
     on_line=None,
     audio_url: str | None = None,
+    username: str | None = None,
 ) -> tuple[bool, str]:
     """Tenta baixar uma URL. Retorna (ok, log)."""
     code = shortcode_from_url(url)
     if _is_cdn_url(url):
         return _download_cdn(
-            url, cookies, out, code=code, on_line=on_line, audio_url=audio_url
+            url,
+            cookies,
+            out,
+            code=code,
+            on_line=on_line,
+            audio_url=audio_url,
+            username=username,
         )
 
     clean = _strip_ig_frag(url)
+    stem = media_file_stem(username)
     if _is_reel(clean):
-        primary = _ytdlp_cmd(cookies, out, clean)
-        fallback = _gallery_cmd(cookies, out, clean)
+        primary = _ytdlp_cmd(cookies, out, clean, stem)
+        fallback = _gallery_cmd(cookies, out, clean, stem)
     else:
-        primary = _gallery_cmd(cookies, out, clean)
+        primary = _gallery_cmd(cookies, out, clean, stem)
         fallback = (
-            _ytdlp_cmd(cookies, out, clean)
+            _ytdlp_cmd(cookies, out, clean, stem)
             if ("/p/" in clean.lower() or "/reel/" in clean.lower())
             else None
         )
@@ -500,16 +523,26 @@ def _try_download(
         for line in text.splitlines()[-20:]:
             on_line(line)
     if rc == 0:
+        if on_line:
+            on_line(f"Salvo como: {stem}.*")
         return True, text
 
     if fallback:
         if on_line:
             on_line("Retry com backend alternativo...")
+        # novo stem no retry para nao colidir parcial
+        stem2 = media_file_stem(username)
+        if _is_reel(clean):
+            fallback = _gallery_cmd(cookies, out, clean, stem2)
+        else:
+            fallback = _ytdlp_cmd(cookies, out, clean, stem2)
         rc2, text2 = _run_cmd(fallback)
         if on_line:
             for line in text2.splitlines()[-20:]:
                 on_line(line)
         if rc2 == 0:
+            if on_line:
+                on_line(f"Salvo como: {stem2}.*")
             return True, text2
         return False, text2
 
@@ -576,10 +609,10 @@ def download_urls(
 ) -> Path:
     """
     Baixa URLs na qualidade maxima em:
-      <out_dir ou downloads>/   (pasta unica, sem segregacao por perfil)
+      <out_dir ou downloads>/<@usuario>/
     Um por vez. Falha em um item NAO aborta o lote (pula e segue).
     Itens ja baixados sao pulados.
-    Retorna a pasta de downloads.
+    Retorna a pasta do perfil.
     """
     if not cookies.is_file():
         raise RuntimeError("Sem cookies. Conecte a sessao primeiro.")
@@ -595,9 +628,8 @@ def download_urls(
     if not urls:
         raise RuntimeError("Nenhuma URL para baixar apos expandir destaques.")
 
-    # username/owner so para log; pasta e sempre unica
-    _ = username or owner
-    out = media_out_dir(Path(out_dir) if out_dir else DEFAULT_OUT)
+    who = username or owner
+    out = profile_out_dir(who, Path(out_dir) if out_dir else DEFAULT_OUT)
 
     if on_line:
         on_line(f"Pasta de downloads: {out}")
@@ -632,7 +664,12 @@ def download_urls(
                 on_line(f"[{i}/{total}] Baixando (qualidade maxima, 1 por vez): {shown}")
 
         success, text = _try_download(
-            url, cookies, out, on_line=on_line, audio_url=audio or None
+            url,
+            cookies,
+            out,
+            on_line=on_line,
+            audio_url=audio or None,
+            username=who,
         )
 
         # bloqueio / rate limit: espera e tenta mais uma vez
@@ -646,7 +683,12 @@ def download_urls(
                 )
             time.sleep(wait)
             success, text = _try_download(
-                url, cookies, out, on_line=on_line, audio_url=audio or None
+                url,
+                cookies,
+                out,
+                on_line=on_line,
+                audio_url=audio or None,
+                username=who,
             )
 
         if success:
@@ -708,11 +750,8 @@ def download_profile_all(
     on_line=None,
     on_progress=None,
 ) -> Path:
-    """
-    Lista posts + reels pela API e baixa 1 por vez, com progresso no log.
-    (Destaques ficam no fluxo proprio da UI.)
-    """
-    from instagram_api import list_posts, list_reels
+    """Lista posts + reels + destaques pela API e baixa 1 por vez, com progresso no log."""
+    from instagram_api import list_highlights, list_posts, list_reels
 
     user = safe_username(username)
 
@@ -729,6 +768,9 @@ def download_profile_all(
     def prog_reels(msg, cur, tot):
         emit(f"[reels] {msg}", cur, tot)
 
+    def prog_highlights(msg, cur, tot):
+        emit(f"[destaques] {msg}", cur, tot)
+
     emit(f"Perfil @{user}: listando posts...", 0, 0)
     _profile, posts = list_posts(
         user, limit=None, cookies_path=cookies, on_progress=prog_posts
@@ -737,10 +779,14 @@ def download_profile_all(
     _, reels = list_reels(
         user, limit=None, cookies_path=cookies, on_progress=prog_reels
     )
+    emit(f"Perfil @{user}: listando destaques...", 0, 0)
+    _, highlights = list_highlights(
+        user, limit=None, cookies_path=cookies, on_progress=prog_highlights
+    )
 
     seen: set[str] = set()
     items = []
-    for m in posts + reels:
+    for m in posts + reels + highlights:
         if m.shortcode in seen:
             continue
         seen.add(m.shortcode)

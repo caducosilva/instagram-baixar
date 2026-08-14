@@ -16,7 +16,7 @@ from session import COOKIES_FILE
 IG_APP_ID = "936619743392459"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+    "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
 )
 
 # Sem teto pratico na UI; so evita loop infinito se a API falhar.
@@ -176,6 +176,48 @@ def fetch_media_by_url(
     return items, owner
 
 
+def resolve_owner(
+    code_or_id: str,
+    cookies_path: Path = COOKIES_FILE,
+) -> str | None:
+    """Descobre o @usuario dono de um shortcode ou media_id numerico."""
+    token = (code_or_id or "").strip()
+    if not token:
+        return None
+    s = _session_from_cookies(cookies_path)
+
+    # media_id numerico direto
+    if token.isdigit() and len(token) >= 10:
+        r = s.get(f"https://www.instagram.com/api/v1/media/{token}/info/", timeout=30)
+        if r.status_code == 200:
+            data = r.json() if r.content else {}
+            batch = data.get("items") or []
+            if batch:
+                user = ((batch[0].get("user") or {}).get("username") or "").strip()
+                if user:
+                    return user
+
+    # shortcode via pagina /p/ ou /reel/
+    for path in (f"/p/{token}/", f"/reel/{token}/"):
+        page = s.get(f"https://www.instagram.com{path}", timeout=30)
+        if page.status_code in (401, 403):
+            raise RuntimeError("Sessao expirada. Clique em Conectar Chrome.")
+        mid = _media_id_from_html(page.text or "")
+        if not mid:
+            continue
+        r = s.get(f"https://www.instagram.com/api/v1/media/{mid}/info/", timeout=30)
+        if r.status_code != 200:
+            continue
+        data = r.json() if r.content else {}
+        batch = data.get("items") or []
+        if not batch:
+            continue
+        user = ((batch[0].get("user") or {}).get("username") or "").strip()
+        if user:
+            return user
+    return None
+
+
 def _session_from_cookies(cookies_path: Path = COOKIES_FILE) -> requests.Session:
     if not cookies_path.is_file():
         raise RuntimeError("Sem sessao. Conecte o Chrome ou faca login primeiro.")
@@ -245,13 +287,103 @@ def _json_or_raise(r: requests.Response, contexto: str) -> dict:
 
 def fetch_profile(username: str, cookies_path: Path = COOKIES_FILE) -> dict:
     s = _session_from_cookies(cookies_path)
-    url = f"https://www.instagram.com/api/v1/users/web_profile_info/?username={username}"
-    r = s.get(url, timeout=30)
-    data = _json_or_raise(r, "perfil")
-    user = (data.get("data") or {}).get("user")
-    if not user:
-        raise RuntimeError("Perfil nao encontrado ou privado sem acesso.")
-    return user
+    clean_user = username.lower().strip().lstrip("@")
+
+    # 1. Tenta web_profile_info
+    try:
+        url = f"https://www.instagram.com/api/v1/users/web_profile_info/?username={clean_user}"
+        r = s.get(url, timeout=15)
+        if r.status_code == 200:
+            data = r.json()
+            user = (data.get("data") or {}).get("user")
+            if user and user.get("id"):
+                return user
+    except Exception:
+        pass
+
+    # 2. Tenta topsearch (extremamente confiavel em sessoes autenticadas)
+    try:
+        url = "https://www.instagram.com/api/v1/web/search/topsearch/"
+        r = s.get(url, params={"query": clean_user}, timeout=15)
+        if r.status_code == 200:
+            users = r.json().get("users") or []
+            for uwrap in users:
+                u = uwrap.get("user") or {}
+                if (u.get("username") or "").lower() == clean_user:
+                    user_id = str(u.get("pk") or u.get("id") or "")
+                    if user_id:
+                        return {
+                            "id": user_id,
+                            "username": clean_user,
+                            "full_name": u.get("full_name") or "",
+                            "is_private": bool(u.get("is_private")),
+                            "profile_pic_url": u.get("profile_pic_url") or "",
+                        }
+    except Exception:
+        pass
+
+    # 3. Tenta pagina HTML
+    try:
+        r_page = s.get(f"https://www.instagram.com/{clean_user}/", timeout=15)
+        if r_page.status_code == 200 and r_page.text:
+            m = re.search(
+                rf'"username"\s*:\s*"{clean_user}".*?"id"\s*:\s*"([1-9]\d{{3,18}})"',
+                r_page.text,
+                flags=re.I | re.S,
+            ) or re.search(r'"user_id"\s*:\s*"([1-9]\d{3,18})"', r_page.text)
+            if m:
+                return {"id": m.group(1), "username": clean_user}
+    except Exception:
+        pass
+
+    # 4. Fallback com Playwright (se instalado)
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent=USER_AGENT,
+                locale="pt-BR",
+            )
+            if cookies_path.is_file():
+                from http.cookiejar import MozillaCookieJar
+
+                jar = MozillaCookieJar(str(cookies_path))
+                jar.load(ignore_discard=True, ignore_expires=True)
+                pw_cookies = [
+                    {
+                        "name": c.name,
+                        "value": c.value,
+                        "domain": c.domain,
+                        "path": c.path or "/",
+                        "secure": bool(c.secure),
+                        "httpOnly": c.name == "sessionid",
+                    }
+                    for c in jar
+                ]
+                context.add_cookies(pw_cookies)
+            page = context.new_page()
+            page.goto(
+                f"https://www.instagram.com/{clean_user}/",
+                wait_until="networkidle",
+            )
+            content = page.content()
+            browser.close()
+            m = re.search(
+                rf'"username"\s*:\s*"{clean_user}".*?"id"\s*:\s*"([1-9]\d{{3,18}})"',
+                content,
+                flags=re.I | re.S,
+            ) or re.search(r'"user_id"\s*:\s*"([1-9]\d{3,18})"', content)
+            if m:
+                return {"id": m.group(1), "username": clean_user}
+    except Exception:
+        pass
+
+    raise RuntimeError(
+        f"Perfil @{clean_user} nao encontrado ou bloqueado pelo Instagram."
+    )
+
 
 
 def parse_highlight_id(text: str) -> str | None:

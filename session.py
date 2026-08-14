@@ -477,15 +477,17 @@ def session_cookies_work(cookies_path: Path = COOKIES_FILE) -> bool:
 
         s = _session_from_cookies(cookies_path)
         r = s.get(
-            "https://www.instagram.com/api/v1/accounts/current_user/",
+            "https://www.instagram.com/api/v1/web/search/topsearch/",
+            params={"query": "instagram"},
             timeout=20,
         )
         if r.status_code != 200:
             return False
         data = r.json() if r.text and r.text[:1] in "{[" else {}
-        return bool((data or {}).get("user") or (data or {}).get("status") == "ok")
+        return bool(data.get("users") is not None or data.get("status") == "ok")
     except Exception:
         return False
+
 
 
 def capture_from_chrome(*, allow_visible: bool = False) -> Path:

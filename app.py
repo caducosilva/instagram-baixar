@@ -416,7 +416,7 @@ class MainWindow(QMainWindow):
         hint = QLabel(
             "Conexao automatica sempre headless (escondida).  "
             "Janela so se voce clicar em Abrir navegador e logar.  "
-            "Arquivos em downloads/ (pasta unica), um por vez."
+            "Arquivos em downloads/<@usuario>/, um por vez."
         )
         hint.setObjectName("subtitle")
         hint.setWordWrap(True)
@@ -503,7 +503,7 @@ class MainWindow(QMainWindow):
         self.btn_none.clicked.connect(lambda: self._set_all(False))
         self.btn_out.clicked.connect(self.pick_out)
         self.btn_open_out.clicked.connect(self.open_out)
-        self.lbl_out = QLabel(f"Pasta: {self.out_dir}")
+        self.lbl_out = QLabel(f"Raiz: {self.out_dir}  (subpasta por @perfil)")
         self.lbl_out.setObjectName("hint")
         row_sel.addWidget(self.btn_all)
         row_sel.addWidget(self.btn_none)
@@ -781,7 +781,7 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Pasta de downloads", str(self.out_dir))
         if d:
             self.out_dir = Path(d)
-            self.lbl_out.setText(f"Pasta: {self.out_dir}")
+            self.lbl_out.setText(f"Raiz: {self.out_dir}  (subpasta por @perfil)")
 
     def open_out(self) -> None:
         dest = self._dest_for()
@@ -792,7 +792,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Pasta", f"Nao consegui abrir:\n{dest}\n\n{e}")
 
     def _dest_for(self, username: str | None = None) -> Path:
-        return profile_out_dir(base=self.out_dir)
+        return profile_out_dir(username, base=self.out_dir)
 
     def do_list(self) -> None:
         text = self.url.text().strip()
@@ -1240,16 +1240,15 @@ class MainWindow(QMainWindow):
         if mode == "video":
             extra = (
                 "\nObs.: o filtro da lista nao limita o perfil inteiro "
-                "(baixa posts + reels)."
+                "(baixa posts + reels + destaques)."
             )
         if (
             QMessageBox.question(
                 self,
                 "Perfil inteiro",
-                f"Baixar posts + reels de @{username}?{extra}\n"
+                f"Baixar posts + reels + destaques de @{username}?{extra}\n"
                 "Vai listar primeiro e depois baixar 1 por vez "
                 "(com progresso no log).\n"
-                "Destaques: use a aba Destaques.\n"
                 "Pode demorar e o Instagram pode limitar.",
             )
             != QMessageBox.StandardButton.Yes
