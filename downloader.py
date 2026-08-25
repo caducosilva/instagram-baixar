@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -17,6 +18,18 @@ from session import COOKIES_FILE, ROOT
 DEFAULT_OUT = ROOT / "downloads"
 DONE_NAME = ".baixados.txt"
 ARCHIVE_NAME = ".archive.txt"
+
+
+def _subprocess_kwargs() -> dict:
+    if os.name == "nt":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = subprocess.SW_HIDE
+        return {
+            "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            "startupinfo": si,
+        }
+    return {}
 
 
 def _is_cdn_url(url: str) -> bool:
@@ -122,10 +135,15 @@ def _expand_urls(
 
 def _bin(name: str) -> list[str]:
     """Retorna comando invocavel. Prefere `python -m` (sobrevive a mover a pasta)."""
+    py_exe = sys.executable
+    if py_exe.lower().endswith("pythonw.exe"):
+        py_cand = Path(py_exe).with_name("python.exe")
+        if py_cand.is_file():
+            py_exe = str(py_cand)
     mod = {"yt-dlp": "yt_dlp", "gallery-dl": "gallery_dl"}.get(name)
     if mod:
-        return [sys.executable, "-m", mod]
-    scripts = Path(sys.executable).resolve().parent
+        return [py_exe, "-m", mod]
+    scripts = Path(py_exe).resolve().parent
     for candidate in (scripts / f"{name}.exe", scripts / name):
         if candidate.is_file():
             return [str(candidate)]
@@ -198,6 +216,7 @@ def resolve_uploader(url: str, cookies: Path = COOKIES_FILE) -> str:
         text=True,
         encoding="utf-8",
         errors="replace",
+        **_subprocess_kwargs(),
     )
     lines = (proc.stdout or "").strip().splitlines()
     if lines and lines[0] and lines[0].lower() not in ("na", "none"):
@@ -346,6 +365,7 @@ def _run_cmd(cmd: list[str]) -> tuple[int, str]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        **_subprocess_kwargs(),
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 

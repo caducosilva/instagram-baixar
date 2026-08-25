@@ -2,6 +2,7 @@
 .venv/
 venv/
 env/
+ENV/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -13,19 +14,23 @@ build/
 .mypy_cache/
 .ruff_cache/
 
-# Sessao Instagram (NUNCA subir)
+# Sessao Instagram (NUNCA subir credenciais/cookies/perfis)
 .session/
 **/chrome-debug-profile/
 **/browser-profile/
+**/browser-profile-*/
 cookies.txt
 **/cookies.txt
+cookies_*.txt
+**/cookies_*.txt
 storage_state.json
 **/storage_state.json
 session.json
 **/session.json
 
-# Downloads e arquivos locais
+# Downloads, relatorios e arquivos locais
 downloads/
+**/downloads/
 *.mp4
 *.jpg
 *.jpeg
@@ -35,6 +40,12 @@ downloads/
 *.m4a
 !instagram-baixar.png
 !instagram-baixar.ico
+
+# Exportacoes e planilhas de analises locais
+*.csv
+*.xlsx
+*.xls
+*.tsv
 
 # Metadados de download / temp
 .baixados.txt
@@ -49,17 +60,29 @@ _t.py
 _dash.py
 _check_*.py
 _test_*.py
+
+# Scripts de analise ad-hoc / investigacao pontual
+analise_*.py
+buscar_*.py
+listar_*.py
+analisar_perfis_*.py
+detectar_*.py
+exportar_*.py
+test_pk_*.py
+test_insights.py
 !test_smoke.py
 
 # IDE / SO
 .idea/
 .vscode/
 *.swp
+*.swo
 .DS_Store
 Thumbs.db
 desktop.ini
+*.bak
 
-# Segredos
+# Segredos e variaveis de ambiente
 .env
 .env.*
 *.pem

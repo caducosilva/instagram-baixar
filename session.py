@@ -551,6 +551,17 @@ def capture_from_chrome(*, allow_visible: bool = False) -> Path:
     )
 
 
+def _cleanup_profile_locks(profile: Path) -> None:
+    """Remove travas zumbis do Chrome no diretorio de perfil."""
+    for lock_name in ("SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile"):
+        lock_file = profile / lock_name
+        if lock_file.exists():
+            try:
+                lock_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
 def login_with_playwright(timeout_sec: int = 300) -> Path:
     """Abre Chrome VISIVEL (persistente) pra login manual quando a sessao morreu."""
     from playwright.sync_api import sync_playwright
@@ -558,21 +569,35 @@ def login_with_playwright(timeout_sec: int = 300) -> Path:
     SESSION_DIR.mkdir(parents=True, exist_ok=True)
     profile = SESSION_DIR / "browser-profile"
     profile.mkdir(exist_ok=True)
+    _cleanup_profile_locks(profile)
 
     with sync_playwright() as p:
         launch_kwargs = dict(
             user_data_dir=str(profile),
             headless=False,
+            channel="chrome",
             args=["--disable-blink-features=AutomationControlled"],
-            viewport={"width": 1280, "height": 860},
+            viewport={"width": 1920, "height": 1080},
             locale="pt-BR",
         )
         try:
-            context = p.chromium.launch_persistent_context(
-                channel="chrome", **launch_kwargs
-            )
-        except Exception:
             context = p.chromium.launch_persistent_context(**launch_kwargs)
+        except Exception:
+            # Fallback sem canal fixo ou com perfil novo se o lock persistir
+            try:
+                launch_kwargs.pop("channel", None)
+                context = p.chromium.launch_persistent_context(**launch_kwargs)
+            except Exception:
+                fallback_profile = SESSION_DIR / f"browser-profile-{int(time.time())}"
+                fallback_profile.mkdir(exist_ok=True)
+                launch_kwargs["user_data_dir"] = str(fallback_profile)
+                launch_kwargs["channel"] = "chrome"
+                try:
+                    context = p.chromium.launch_persistent_context(**launch_kwargs)
+                except Exception:
+                    launch_kwargs.pop("channel", None)
+                    context = p.chromium.launch_persistent_context(**launch_kwargs)
+
         page = context.pages[0] if context.pages else context.new_page()
         page.goto("https://www.instagram.com/", wait_until="domcontentloaded")
         deadline = time.time() + timeout_sec

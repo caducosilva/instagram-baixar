@@ -50,7 +50,10 @@ from instagram_api import (
     parse_post_url,
     parse_username_or_url,
 )
+from insights_engine import analyze_profile_insights
+from insights_export import export_insights_to_csvs, export_insights_to_excel
 from session import (
+    COOKIES_FILE,
     capture_from_chrome,
     clear_session,
     login_with_playwright,
@@ -465,10 +468,18 @@ class MainWindow(QMainWindow):
             "e baixa na qualidade maxima"
         )
         self.btn_dl_url.clicked.connect(self.do_download_url)
+        self.btn_insights = QPushButton("Insights do Perfil")
+        self.btn_insights.setObjectName("warn")
+        self.btn_insights.setToolTip(
+            "Extrai seguidores recentes, mútuos, quem não te segue de volta "
+            "e ranking de curtidas/comentários dos últimos 50 posts em Excel e CSV"
+        )
+        self.btn_insights.clicked.connect(self.do_generate_insights)
         row_u.addWidget(self.url, 1)
         row_u.addWidget(self.source)
         row_u.addWidget(self.btn_list)
         row_u.addWidget(self.btn_dl_url)
+        row_u.addWidget(self.btn_insights)
         layout.addLayout(row_u)
 
         row_f = QHBoxLayout()
@@ -673,6 +684,7 @@ class MainWindow(QMainWindow):
             self.btn_load_hl,
             self.btn_dl_url,
             self.btn_dl_all,
+            self.btn_insights,
             self.filter,
             self.source,
         ):
@@ -1273,6 +1285,99 @@ class MainWindow(QMainWindow):
             want_log=True,
             want_progress=True,
             busy_label=f"Baixando perfil @{username} -> {dest}",
+        )
+
+    def do_generate_insights(self) -> None:
+        """Gera relatorio de insights: seguidores recentes, mutuos, top curtidores e comentadores."""
+        text = self.url.text().strip()
+        if not text:
+            QMessageBox.warning(
+                self,
+                "Insights do Perfil",
+                "Digite o @usuario no campo de busca para analisar os insights (ex: @caducosilva).",
+            )
+            return
+        try:
+            username = parse_username_or_url(text)
+        except ValueError as e:
+            QMessageBox.warning(self, "Perfil", str(e))
+            return
+
+        self.current_username = safe_username(username)
+
+        def runner(**kwargs):
+            on_progress = kwargs.get("on_progress")
+            report = analyze_profile_insights(
+                username=username,
+                posts_limit=50,
+                cookies_path=COOKIES_FILE,
+                on_progress=on_progress,
+            )
+            excel_path = export_insights_to_excel(report)
+            csv_paths = export_insights_to_csvs(report)
+            return report, excel_path, csv_paths
+
+        def on_ok(result) -> None:
+            report, excel_path, csv_paths = result
+            k = report.summary_kpis
+            sep = "=" * 55
+            lines = [
+                f"\n{sep}",
+                f"RELATORIO DE INSIGHTS: @{report.target_username} ({report.target_full_name})",
+                f"{sep}",
+                f"• Seguidores mapeados: {k.get('total_followers', 0)}",
+                f"• Seguidos mapeados: {k.get('total_following', 0)}",
+                f"• Seguidores mútuos: {k.get('mutual_followers_count', 0)}",
+                f"• Não te seguem de volta: {k.get('unreciprocated_following_count', 0)}",
+                f"• Fãs (você não segue): {k.get('fans_unfollowed_count', 0)}",
+                f"• Taxa de reciprocidade: {k.get('reciprocity_rate_pct', 0.0)}%",
+                f"• Posts analisados: {k.get('posts_analyzed_count', 0)}",
+                f"• Total curtidas: {k.get('total_likes_mapped', 0)} (Média: {k.get('avg_likes_per_post', 0.0)}/post)",
+                f"• Total comentários: {k.get('total_comments_mapped', 0)} (Média: {k.get('avg_comments_per_post', 0.0)}/post)",
+                f"• Engajadores únicos: {k.get('total_unique_engagers', 0)}",
+                f"• Planilha Excel: {excel_path.name}",
+                f"• Pasta com CSVs: {excel_path.parent}",
+                f"{sep}\n",
+            ]
+            for ln in lines:
+                self.append_log(ln)
+
+            self._set_job(f"Insights concluidos: {excel_path.name}", "ok")
+            self.progress.setRange(0, 100)
+            self.progress.setValue(100)
+            self.progress.setFormat("100%")
+
+            box = QMessageBox(self)
+            box.setWindowTitle("Insights Concluídos")
+            box.setText(
+                f"Insights de @{report.target_username} gerados com sucesso!\n\n"
+                f"• Seguidores mútuos: {k.get('mutual_followers_count', 0)}\n"
+                f"• Não te seguem de volta: {k.get('unreciprocated_following_count', 0)}\n"
+                f"• Posts mapeados: {k.get('posts_analyzed_count', 0)}\n\n"
+                f"Planilha salva em:\n{excel_path}"
+            )
+            btn_excel = box.addButton("Abrir Excel", QMessageBox.ButtonRole.ActionRole)
+            btn_folder = box.addButton("Abrir Pasta", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Fechar", QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+
+            if box.clickedButton() == btn_excel and os.name == "nt":
+                try:
+                    os.startfile(str(excel_path))
+                except Exception:
+                    pass
+            elif box.clickedButton() == btn_folder and os.name == "nt":
+                try:
+                    os.startfile(str(excel_path.parent))
+                except Exception:
+                    pass
+
+        self._run(
+            runner,
+            on_ok,
+            want_log=True,
+            want_progress=True,
+            busy_label=f"Analisando insights de @{username} (seguidores, curtidas, comentarios)...",
         )
 
     def _parse_dl_progress(self, line: str, fallback_total: int) -> None:
